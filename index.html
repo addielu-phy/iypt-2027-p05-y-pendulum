@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b12">
+  <meta name="description" content="IYPT 2027 Problem 5：Y形擺（Bowditch pendulum）可驗證互動模擬。包含Three.js 3D、Lissajous軌跡、線性解析模式、手動頻率比教學模式與解耦非線性RK4近似。">
+  <title>IYPT 2027 P05｜Y形擺 Bowditch Pendulum</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+      svg: { fontCache: 'global' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#simulator">跳到模擬器</a>
+  <header class="app-header">
+    <a class="brand" href="./" aria-label="回到Y形擺模擬器頂端">
+      <span class="brand-glyph" aria-hidden="true">Y</span>
+      <span><b>IYPT 2027 · P05</b><small>Bowditch Pendulum Laboratory</small></span>
+    </a>
+    <nav aria-label="頁面導覽">
+      <a href="#simulator">模擬器</a><a href="#theory">理論</a><a href="#validation">驗證</a><a href="tests.html">Tests</a>
+    </nav>
+    <span class="header-state"><i></i>LOCAL PHYSICS · NO UPLOAD</span>
+  </header>
+
+  <main>
+    <section class="intro shell" aria-labelledby="page-title">
+      <div>
+        <p class="overline">IYPT 2027 PROBLEM 5 · INTERACTIVE THEORY MODEL</p>
+        <h1 id="page-title">Y形擺 <span>Bowditch pendulum</span></h1>
+        <p>用可驗證的小振幅模型研究Y形幾何、頻率比、振幅、相位與阻尼如何生成Lissajous圖形；再以固定步長RK4比較解耦非線性近似。</p>
+      </div>
+      <div class="intro-legend" aria-label="座標定義">
+        <span><i class="swatch x"></i><b>x</b> 平行固定點連線</span>
+        <span><i class="swatch y"></i><b>y</b> 垂直固定點連線</span>
+        <span><i class="swatch z"></i><b>z</b> 鉛直向上</span>
+      </div>
+    </section>
+
+    <section id="simulator" class="sim-shell shell" aria-labelledby="sim-title">
+      <div class="sim-titlebar">
+        <div><p class="panel-kicker">SIMULATOR + DATA DASHBOARD</p><h2 id="sim-title">同步3D、頂視軌跡與時間資料</h2></div>
+        <label class="preset-label" for="presetSelect">驗證預設
+          <select id="presetSelect">
+            <optgroup label="Y形幾何推導">
+              <option value="geometry32">幾何 3:2 · 小振幅</option>
+              <option value="geometryDamped">幾何 3:2 · 阻尼</option>
+              <option value="nonlinear">大振幅 · 非線性RK4</option>
+            </optgroup>
+            <optgroup label="教學手動頻率比">
+              <option value="circle">1:1 · 等振幅 · 90°（圓）</option>
+              <option value="line">1:1 · 0°（直線）</option>
+              <option value="manual21">2:1 · 閉合雙頻</option>
+              <option value="manual32">3:2 · 閉合圖形</option>
+              <option value="manual43">4:3 · 閉合圖形</option>
+              <option value="manual54">5:4 · 閉合圖形</option>
+            </optgroup>
+          </select>
+        </label>
+      </div>
+
+      <div class="toolbar" role="group" aria-label="動畫與輸出控制">
+        <button id="playPause" class="button primary" type="button" aria-pressed="true"><span aria-hidden="true">Ⅱ</span> <b>暫停</b></button>
+        <button id="stepOnce" class="button" type="button">單步</button>
+        <button id="resetSim" class="button" type="button">重設</button>
+        <button id="clearTrail" class="button" type="button">清除軌跡</button>
+        <span class="toolbar-divider" aria-hidden="true"></span>
+        <button id="resetView" class="button" type="button">重設視角</button>
+        <button id="toggleTrail" class="button toggle" type="button" aria-pressed="true">尾跡</button>
+        <button id="toggleGhosts" class="button toggle" type="button" aria-pressed="true">殘影</button>
+        <button id="toggleHelpers" class="button toggle" type="button" aria-pressed="true">輔助線</button>
+        <button id="toggleTheory" class="button toggle" type="button" aria-pressed="true">公式</button>
+        <span class="toolbar-spacer"></span>
+        <button id="downloadCsv" class="button export" type="button">CSV</button>
+        <button id="exportPng" class="button export" type="button">軌跡PNG</button>
+        <button id="copySummary" class="button export" type="button">複製參數摘要</button>
+      </div>
+
+      <div id="manualModeBadge" class="mode-alert" hidden>
+        <strong>教學探索模式</strong>
+        <span>目前頻率比由使用者指定，並非由Y形擺幾何自動推導。</span>
+      </div>
+
+      <div class="metrics" aria-label="即時計算值">
+        <div><span>a</span><b id="aVal">—</b></div>
+        <div><span>s = 2a</span><b id="spacingVal">—</b></div>
+        <div><span>L<sub>u</sub></span><b id="upperLengthVal">—</b></div>
+        <div><span>L<sub>l</sub></span><b id="lowerLengthVal">—</b></div>
+        <div><span>h</span><b id="depthVal">—</b></div>
+        <div><span>L<sub>x</sub></span><b id="effectiveXVal">—</b></div>
+        <div><span>L<sub>y</sub></span><b id="effectiveYVal">—</b></div>
+        <div><span>m</span><b id="massVal">—</b></div>
+        <div class="x-metric"><span>ω<sub>x</sub> / f<sub>x</sub></span><b id="omegaXVal">—</b><small id="frequencyXVal">—</small></div>
+        <div class="y-metric"><span>ω<sub>y</sub> / f<sub>y</sub></span><b id="omegaYVal">—</b><small id="frequencyYVal">—</small></div>
+        <div class="ratio-metric"><span>r = ω<sub>x</sub>/ω<sub>y</sub></span><b id="ratioVal">—</b><small id="ratioHint">—</small></div>
+        <div><span>p:q / T<sub>close</sub></span><b id="closureVal">—</b><small id="closureHint">—</small></div>
+      </div>
+
+      <div class="instrument-grid">
+        <figure class="instrument three-panel">
+          <figcaption><span><b>3D Y形擺</b><small>拖曳旋轉 · 滾輪縮放 · 雙擊重設</small></span><span class="live-dot">LIVE</span></figcaption>
+          <div id="threeMount" class="three-mount" role="img" aria-label="可旋轉縮放的Three.js Y形擺三維動畫"></div>
+          <div class="coordinate-readout">
+            <span>t <b id="timeVal">0.000 s</b></span>
+            <span>x <b id="currentXVal">—</b></span>
+            <span>y <b id="currentYVal">—</b></span>
+            <span>z <b id="currentZVal">—</b></span>
+            <span>max |ΔL| <b id="constraintMaxVal">—</b></span>
+          </div>
+        </figure>
+
+        <figure class="instrument trace-panel">
+          <figcaption><span><b>頂視 x–y Lissajous軌跡</b><small>等比例座標 · 青藍x／洋紅y</small></span><span id="traceScale">—</span></figcaption>
+          <canvas id="traceCanvas" width="900" height="620" aria-label="擺錘頂視Lissajous軌跡" role="img"></canvas>
+          <p id="traceNote" class="instrument-note">亮線為播放累積軌跡；虛線為線性理論預覽。</p>
+        </figure>
+
+        <figure class="instrument series-panel">
+          <figcaption>
+            <span><b>時間序列／相位圖</b><small id="seriesDescription">x(t)、y(t)與振幅包絡</small></span>
+            <label for="seriesMode">顯示
+              <select id="seriesMode"><option value="displacement">位移</option><option value="velocity">速度</option><option value="phase">相位圖</option></select>
+            </label>
+          </figcaption>
+          <canvas id="seriesCanvas" width="1800" height="440" aria-label="位移速度或相位時間圖" role="img"></canvas>
+        </figure>
+
+        <aside class="control-rail" aria-label="可折疊模擬控制面板">
+          <details open>
+            <summary><span>01</span>模式與閉合</summary>
+            <div class="control-content">
+              <label for="frequencyMode">頻率來源<select id="frequencyMode"><option value="geometry">Y形幾何推導</option><option value="manual">教學探索模式（手動頻率比，不一定對應所選Y形幾何）</option></select></label>
+              <div id="manualRatioPanel" class="manual-panel" hidden>
+                <div class="pair"><label for="manualP">p<input id="manualP" type="number" min="1" max="12" step="1" value="3"></label><span>:</span><label for="manualQ">q<input id="manualQ" type="number" min="1" max="12" step="1" value="2"></label></div>
+              </div>
+              <label for="modelMode">動力模型<select id="modelMode"><option value="linear">小振幅線性解析</option><option value="nonlinear">解耦非線性近似（固定dt RK4）</option></select></label>
+              <label for="maxDenominator">有理逼近最大分母<output id="maxDenominatorOut">10</output><input id="maxDenominator" type="range" min="2" max="20" step="1" value="10"></label>
+              <label for="ratioTolerance">閉合容許相對誤差<output id="ratioToleranceOut">0.15%</output><input id="ratioTolerance" type="range" min="0.0001" max="0.0100" step="0.0001" value="0.0015"></label>
+            </div>
+          </details>
+
+          <details open>
+            <summary><span>02</span>Y形幾何</summary>
+            <div class="control-content">
+              <label for="supportSpacing">固定點總間距 s<output id="supportSpacingOut">0.60 m</output><input id="supportSpacing" type="range" min="0.10" max="0.80" step="0.01" value="0.60"></label>
+              <label for="upperLength">上方每支繩長 L<sub>u</sub><output id="upperLengthOut">0.583 m</output><input id="upperLength" type="range" min="0.15" max="1.20" step="0.000001" value="0.583095"></label>
+              <label for="lowerLength">下方繩長 L<sub>l</sub><output id="lowerLengthOut">0.40 m</output><input id="lowerLength" type="range" min="0.10" max="1.00" step="0.01" value="0.40"></label>
+              <label for="mass">擺錘質量 m<output id="massOut">0.25 kg</output><input id="mass" type="range" min="0.05" max="1.00" step="0.01" value="0.25"></label>
+              <p class="field-note">m是實驗紀錄參數；理想頻率與軌跡方程中會消去。本版不計算動態張力。</p>
+              <p id="geometryError" class="field-error" hidden></p>
+            </div>
+          </details>
+
+          <details open>
+            <summary><span>03</span>初始條件與阻尼</summary>
+            <div class="control-content">
+              <label for="ampX">α<sub>x</sub><output id="ampXOut">10.0°</output><input id="ampX" type="range" min="0" max="15" step="0.001" value="10"></label>
+              <label for="ampY">α<sub>y</sub><output id="ampYOut">4.4°</output><input id="ampY" type="range" min="0" max="15" step="0.001" value="4.4"></label>
+              <label for="phase">相位差 Δφ<output id="phaseOut">90°</output><input id="phase" type="range" min="0" max="360" step="1" value="90"></label>
+              <label for="gammaX">γ<sub>x</sub><output id="gammaXOut">0.000 s⁻¹</output><input id="gammaX" type="range" min="0" max="0.20" step="0.001" value="0"></label>
+              <label for="gammaY">γ<sub>y</sub><output id="gammaYOut">0.000 s⁻¹</output><input id="gammaY" type="range" min="0" max="0.20" step="0.001" value="0"></label>
+            </div>
+          </details>
+
+          <details open>
+            <summary><span>04</span>環境與顯示</summary>
+            <div class="control-content">
+              <label for="gravity">重力加速度 g<output id="gravityOut">9.81 m/s²</output><input id="gravity" type="range" min="1.0" max="15.0" step="0.01" value="9.81"></label>
+              <label for="playbackSpeed">模擬速度<select id="playbackSpeed"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+              <label for="trailLength">軌跡保留時間<output id="trailLengthOut">20 s</output><input id="trailLength" type="range" min="2" max="60" step="1" value="20"></label>
+              <p class="field-note">物理時間與requestAnimationFrame分離；線性解析軌跡不受幀率影響。</p>
+            </div>
+          </details>
+        </aside>
+      </div>
+
+      <div class="status-stack">
+        <p id="modelNotice" class="notice info">—</p>
+        <p id="largeAngleWarning" class="notice warning" hidden>小振幅近似誤差開始增加：任一初始角超過10°。請比較解耦非線性近似。</p>
+        <p id="constraintWarning" class="notice warning" hidden>振幅組合超出可重建範圍，已自動縮放位置以維持三條繩長；沒有產生NaN。</p>
+        <p id="statusRegion" class="sr-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section id="theory" class="theory-shell shell" aria-labelledby="theory-title">
+      <div class="section-heading"><p class="overline">MODEL LAYERS</p><h2 id="theory-title">公式、幾何重建與模型層級</h2><p>第一版以透明、可驗證的小振幅模型為主；非線性模式只增加兩個獨立擺的振幅依賴週期，不冒充完整三維約束解。</p></div>
+      <div id="theoryPanel" class="theory-grid">
+        <article><span>GEOMETRY</span><h3>對稱Y形</h3><p>\(P_L=(-a,0,0),\;P_R=(a,0,0),\;s=2a\)</p><p>\[h=\sqrt{L_u^2-a^2},\qquad L_u&gt;a\]</p></article>
+        <article><span>LINEAR MODES</span><h3>兩個有效擺長</h3><p>\[L_x=L_l,\;\omega_x=\sqrt{g/L_l}\]</p><p>\[L_y=h+L_l,\;\omega_y=\sqrt{g/(h+L_l)}\]</p></article>
+        <article><span>RATIO</span><h3>幾何頻率比</h3><p>\[r=\frac{\omega_x}{\omega_y}=\sqrt{\frac{h+L_l}{L_l}}\]</p><p>若\(r\approx p/q\)，\(T_{close}=2\pi p/\omega_x=2\pi q/\omega_y\)。有阻尼時相位可重複，振幅不會回到原曲線。</p></article>
+        <article><span>ANALYTIC SOLUTION</span><h3>小振幅阻尼包絡近似</h3><p>\[x=A_xe^{-\gamma_xt}\cos(\omega_xt)\]</p><p>\[y=A_ye^{-\gamma_yt}\cos(\omega_yt+\Delta\phi)\]</p><p>\(A_x=L_l\sin\alpha_x,\;A_y=(h+L_l)\sin\alpha_y\)。這是以自然頻率乘指數包絡的現象學近似，不是標準黏滯阻尼振子的完整精確解。</p></article>
+        <article><span>EXACT ROPE LENGTHS</span><h3>每幀重建</h3><p>\(y_J=h\,y/(h+L_l)\)</p><p>\[J_z=-\sqrt{L_u^2-a^2-y_J^2}\]</p><p>\[C_z=J_z-\sqrt{L_l^2-x^2-(y-y_J)^2}\]</p></article>
+        <article><span>ADVANCED APPROXIMATION</span><h3>解耦非線性近似</h3><p>\[\ddot\theta_i+2\gamma_i\dot\theta_i+(g/L_i)\sin\theta_i=0\]</p><p>固定\(dt=1/240\,s\)的RK4。這是以兩個有效擺長建立的解耦非線性近似，用來展示大振幅週期變化；不是完整含質量結點、繩張力耦合與三維約束的精確模型。</p></article>
+      </div>
+    </section>
+
+    <section id="validation" class="validation-shell shell" aria-labelledby="validation-title">
+      <div class="section-heading"><p class="overline">ASSUMPTIONS · LIMITS · VALIDATION</p><h2 id="validation-title">模型假設與限制</h2><p>任何網站動畫都不是實驗數據。請用CSV與真實影片追蹤資料比較，讓殘差決定是否需要更完整模型。</p></div>
+      <div class="limits-grid">
+        <article><h3>假設</h3><ul><li>上方兩繩等長、固定點等高且幾何對稱</li><li>Y形結點質量可忽略</li><li>繩不可伸長且始終張緊</li><li>阻尼先用線性阻尼模型</li><li>小振幅模式忽略完整三維耦合與張力瞬變</li></ul></article>
+        <article><h3>模式邊界</h3><ul><li>手動頻率比模式是線性教學工具，不一定對應所選幾何，不能與非線性模式同時啟用</li><li>解耦非線性模式只使用幾何有效擺長，不是完整Bowditch pendulum精確解</li><li>真實裝置受結點摩擦、繩質量、空氣阻力、固定點不對稱與大振幅效應影響</li><li>未使用未驗證的Lagrange multiplier模型</li></ul></article>
+        <article><h3>已自動驗證</h3><ul><li>無阻尼線性振幅守恆</li><li>幾何頻率比公式</li><li>1:1圓／直線與2:1、3:2閉合</li><li>1000時間點三條繩長誤差&lt;10⁻⁶ m</li><li>RK4降步長收斂、能量漂移與非線性週期增長</li></ul><a href="tests.html">開啟瀏覽器測試頁 →</a></article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer shell">
+    <p><b>IYPT 2027 P05 · Y形擺理論模擬</b><br>本頁不含官方或虛構實驗數據；所有匯出只在本機瀏覽器產生。</p>
+    <nav><a href="README.md">README</a><a href="physics.md">Physics notes</a><a href="tests.html">Tests</a><a href="https://github.com/addielu-phy/iypt-2027-p05-y-pendulum">GitHub</a></nav>
+  </footer>
+
+  <script src="physics-model.js"></script>
+  <script src="data-export.js"></script>
+  <script src="state-codec.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
